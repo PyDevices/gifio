@@ -1,0 +1,74 @@
+# gifio from a bare clone as a user C module of stock MicroPython's unix port:
+# its own tests, Pillow as the reference both ways, the example, then the
+# decoder under the address sanitizer. The build beside LVGL, which carries
+# the same GIF decoder under its own names, is tested with the firmware builds
+# in omnipython-builds.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# A new push to a pull request cancels the run it supersedes. A push to main is
+# never cancelled: each one keeps its own record.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  MPY_TAG: v1.29.0
+
+jobs:
+  style:
+    uses: PyDevices/.github/.github/workflows/reusable-style-check.yml@publishing-v38
+
+  unix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: gifio
+          # The build stamps the module with `git describe`.
+          fetch-depth: 0
+
+      - name: Install the unix port's build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libffi-dev pkg-config
+
+      - name: MicroPython ${{ env.MPY_TAG }} and its mpy-cross
+        run: |
+          git clone --depth 1 --branch "$MPY_TAG" https://github.com/micropython/micropython.git mpy
+          make -C mpy/mpy-cross -j4
+          make -C mpy/ports/unix submodules
+
+      - name: Build the unix port with gifio
+        run: make -C mpy/ports/unix -j4 USER_C_MODULES="$GITHUB_WORKSPACE/gifio"
+
+      - name: Round trips, errors, damaged files and memory
+        run: mpy/ports/unix/build-standard/micropython -X heapsize=8M gifio/tests/test_gifio.py --out played
+
+      - name: Pillow agrees on every frame gifio plays and every file it writes
+        run: |
+          python3 -m pip install numpy pillow
+          python3 gifio/tests/check_gifio_pillow.py mpy/ports/unix/build-standard/micropython played
+
+      - name: The example runs
+        run: |
+          cd played
+          ../mpy/ports/unix/build-standard/micropython ../gifio/examples/gifio_simpletest.py | tee example.out
+          grep -q 'every pixel matches' example.out
+
+      - name: Cut, damaged and changing files under the address sanitizer
+        working-directory: gifio/tests
+        run: |
+          gcc -g -O1 -fsanitize=address,undefined -fno-sanitize=shift -fno-sanitize-recover=all \
+            -DGIFIO_RED_ZONES -I../src -I../third_party/animatedgif \
+            fuzz_decoder.c ../src/gifio_core.c ../third_party/animatedgif/gif.c -o "$RUNNER_TEMP/fuzz_decoder"
+          "$RUNNER_TEMP/fuzz_decoder" "$GITHUB_WORKSPACE"/played/corpus/*.gif "$GITHUB_WORKSPACE"/played/*.gif

@@ -9,16 +9,16 @@ file with ``gifio.OnDiskGif``, plays every frame and checks each one
 against what was drawn. A GIF from GifWriter has 128 colours, so the
 picture uses ones that come back exactly.
 
-Needs: a MicroPython firmware built with gifio (``--modules gifio`` or
-``all``).
+Needs: a MicroPython firmware built with gifio, or ``gifio.mpy`` on a stock
+one.
 
 Run it:
 
     mpremote run gifio_simpletest.py
     mpremote cp :bar.gif .
 
-Tested on: the MicroPython unix port, built with ``--modules gifio``, and
-an ESP32-P4-WIFI6-DEV-KIT.
+Tested on: the MicroPython unix port, with gifio built in, and an
+ESP32-P4-WIFI6-DEV-KIT.
 """
 
 import gifio

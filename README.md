@@ -1,26 +1,54 @@
-# gifio — play and write animated GIFs
+![A white bar stepping across a blue picture](assets/bar.gif)
 
-`import gifio` plays an animated GIF from a file into an RGB565 buffer, a
-frame at a time, and writes RGB565 frames out as a GIF. It has CircuitPython's
-`gifio` classes, `OnDiskGif` and `GifWriter`, without needing displayio.
+# gifio
+
+gifio is the part of OmniPython that plays an animated GIF into an RGB565
+framebuffer, a frame at a time, and writes RGB565 frames out as a GIF, on
+MicroPython-compatible boards. It has CircuitPython's `gifio` classes,
+`OnDiskGif` and `GifWriter`, without needing displayio. CircuitPython-compatible
+boards have CircuitPython's own `gifio`.
+
+OmniPython firmware has gifio built in. On stock MicroPython 1.29:
 
 ```python
-import gifio, time
-
-with gifio.OnDiskGif("clip.gif") as gif:
-    for _ in range(gif.frame_count):
-        delay = gif.next_frame()            # draws into gif.bitmap, RGB565
-        show(gif.bitmap, gif.width, gif.height)
-        time.sleep(delay)
-
-with gifio.GifWriter("out.gif", 120, 80, gifio.RGB565) as writer:
-    writer.add_frame(fb, 0.1)               # fb: 120 * 80 RGB565 pixels
+import omip
+omip.install("gifio")
 ```
 
-A player reads the file as it plays, so it holds about 24 KB and its bitmap
-however long the GIF is. It is a MicroPython C module, on every port
-(`--modules all` has it). CircuitPython has its own `gifio`.
+`omip` installs the native `.mpy` that fits your board. Run
+`mip.install("github:PyDevices/omnipython/lib/omip.py")` once to put it on the
+board. Plain `mip` can't choose a native file.
 
+```python
+import gifio
+
+# A white bar steps across a blue picture, one frame for each step.
+W, H, BAR = 120, 40, 20
+blue, white = b"\x1f\x00", b"\xff\xff"
+with gifio.GifWriter("bar.gif", W, H, gifio.RGB565) as gif:
+    for x in range(0, W, BAR):
+        row = blue * x + white * BAR + blue * (W - x - BAR)
+        gif.add_frame(row * H, 0.2)
+
+# Play it back: each next_frame() draws into gif.bitmap.
+with gifio.OnDiskGif("bar.gif") as gif:
+    print(gif.width, gif.height, gif.frame_count, "frames")
+    for _ in range(gif.frame_count):
+        delay = gif.next_frame()
+    print("bitmap is", len(gif.bitmap), "bytes, last delay", delay)
+```
+
+```text
+120 40 6 frames
+bitmap is 9600 bytes, last delay 0.2
+```
+
+`bar.gif` is the picture at the top of this page.
+
+[API](#api) · [Examples](examples/) · [Roadmap](ROADMAP.md)
+
+A player reads the file as it plays, so it holds about 24 KB and its bitmap
+however long the GIF is.
 [`examples/gifio_simpletest.py`](examples/gifio_simpletest.py) writes a short
 animation, plays it back, and checks every pixel.
 
@@ -109,7 +137,7 @@ It closes the file if you gave a path, and flushes one you opened.
 | `gifio.L8` | 6 | CircuitPython's name for `GS8` |
 
 The numbers are the ones every module here shares
-([pixel formats](../../docs/reference/pixel-formats.md)), so `pngio.RGB565`
+([pixel formats](https://github.com/PyDevices/omnipython-builds/blob/main/docs/reference/pixel-formats.md)), so `pngio.RGB565`
 or `framebuf.GS8` works too.
 
 ### `add_frame(bitmap, delay=0.1)`
@@ -161,8 +189,8 @@ after `deinit()` raises `ValueError`.
 - `bitmap` is a `bytearray` of native-order RGB565, not a `displayio.Bitmap`.
   CircuitPython's default bitmap holds the same colours byte-swapped.
 - `palette` is always `None`, and there is no `use_palette` argument.
-- A CircuitPython build keeps CircuitPython's own `gifio`: this module is
-  left out of it, and nothing here describes that one.
+- CircuitPython keeps its own `gifio`: this module is for MicroPython, and
+  nothing here describes that one.
 - `OnDiskGif` takes a path or an open file. Frames that ask to be removed to
   the background or restored are, which CircuitPython leaves in place, and
   each pass starts on an empty canvas.
@@ -178,29 +206,37 @@ after `deinit()` raises `ValueError`.
 
 ## A native .mpy for stock MicroPython
 
-[`natmod/`](natmod) builds `gifio.mpy` from this module's C, with both
-classes in it. Build it against the MicroPython release the board runs, since
-a native file's format is tied to it:
+[`natmod/`](natmod) builds `gifio.mpy` from this repository's C, with both
+classes in it. It uses the
+[native module build kit](https://github.com/PyDevices/micropython-natmod),
+which the first build clones into `natmod/` (set `NATMOD_DIR` to use your own
+checkout). Point `MPY_DIR` at a checkout of the MicroPython release the board
+runs, with `mpy-cross` built, since a native file's format is tied to it:
 
 ```bash
-make -C modules/gifio/natmod MPY_DIR=/path/to/micropython ARCH=xtensawin
+git clone --branch v1.29.0 https://github.com/micropython/micropython
+make -C micropython/mpy-cross
+make -C natmod MPY_DIR="$PWD/micropython" ARCH=xtensawin
 ```
+
+Copy `natmod/gifio.mpy` onto the board as `/lib/gifio.mpy`.
 
 | `ARCH` | Chips | Size |
 |---|---|---|
-| `xtensawin` | ESP32, ESP32-S3 | 10.0 KB |
-| `rv32imc` | ESP32-C3, ESP32-C6, ESP32-P4 | 11.6 KB |
-| `armv6m` | RP2040 | 10.8 KB |
-| `armv7emsp` | RP2350, STM32 | 9.8 KB |
-| `x64` | the unix port on a PC | 13.3 KB |
+| `xtensawin` | ESP32, ESP32-S3 | 10.2 KB |
+| `rv32imc` | ESP32-C3, ESP32-C6, ESP32-P4 | 11.9 KB |
+| `armv6m` | RP2040 | 10.9 KB |
+| `armv7emsp` | RP2350, STM32 | 9.9 KB |
+| `x64` | the unix port on a PC | 13.5 KB |
 
 The released `xtensawin` file uses zero-overhead loop instructions that the
-ESP32-S2 lacks.
+ESP32-S2 lacks. The file holds no floating point of its own, so it runs on a
+chip with or without an FPU.
 
-It needs that architecture's GCC on `PATH`, and pyelftools: Espressif's
-`xtensa-esp-elf` for `xtensawin`, and `riscv64-unknown-elf-gcc` with picolibc
-for `rv32imc`. CI builds all five. The file holds no floating point of its
-own, so it runs on a chip with or without an FPU.
+The build needs pyelftools and `ar` in the Python that Make runs, and that
+architecture's GCC on `PATH`: Espressif's `xtensa-esp-elf` for `xtensawin`,
+`riscv64-unknown-elf-gcc` with picolibc for `rv32imc`, and `arm-none-eabi-gcc`
+with newlib for `armv6m` and `armv7emsp`.
 
 A `GifWriter` from the native file is not finished for you when it is
 garbage-collected, because a native module can't ask MicroPython for that.
@@ -211,7 +247,26 @@ Its `add_frame()` converts `delay` with `float()`, so a string such as
 On MicroPython a package folder, or a `.py`, wins over a `.mpy` of the same
 name in the same folder, so remove any other `gifio` from that folder.
 
-When you publish a `gifio-vX.Y.Z` release, untick **Set as latest**.
+## Build it into firmware
+
+gifio is a MicroPython user C module, and this repository is its folder. Clone
+it, then name it in `USER_C_MODULES`:
+
+```bash
+make -C micropython/ports/unix submodules
+make -C micropython/ports/unix USER_C_MODULES="$PWD/gifio"
+```
+
+The ports that build with CMake, such as `rp2` and `esp32`, take the same
+setting:
+
+```bash
+make -C micropython/ports/rp2 submodules
+make -C micropython/ports/rp2 USER_C_MODULES="$PWD/gifio"
+```
+
+LVGL's GIF widget carries the same decoder, AnimatedGIF. gifio's copy has its
+own names, so a firmware can build both.
 
 ## Tests
 
@@ -231,6 +286,8 @@ compiler's address sanitizer, with guard bytes around each of the decoder's
 own arrays.
 
 ```bash
-builds/unix/standard/micropython modules/gifio/tests/test_gifio.py --out /tmp/gif
-python modules/gifio/tests/check_gifio_pillow.py builds/unix/standard/micropython /tmp/gif
+micropython -X heapsize=8M tests/test_gifio.py --out /tmp/gif
+python tests/check_gifio_pillow.py micropython /tmp/gif
 ```
+
+OmniPython is made by [PyDevices](https://pydevices.com).
